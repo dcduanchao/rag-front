@@ -7,6 +7,6 @@ Node.js 22；npm install && npm run dev。
 
 - [前端启动与局域网联调指南](docs/frontend-startup.md)
 - [后端接口与实现指南](docs/backend-api.md)
-- [MySQL 初始化脚本](docs/schema.sql)
+- [MySQL 5.7 初始化脚本](docs/schema.sql)
 
 npm run build 构建。真实后端尚未联调。
