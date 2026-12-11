@@ -1,0 +1,41 @@
+export const mock = import.meta.env.VITE_MOCK !== 'false'
+const base='/api/v1'
+const key='rag-lab-v1'
+const read=()=>JSON.parse(localStorage.getItem(key)||'{"knowledgeBases":[],"documents":[],"chunks":[]}')
+const write=d=>localStorage.setItem(key,JSON.stringify(d))
+const id=()=>crypto.randomUUID()
+export function split({content,chunkSize,overlap,strategy}){
+ if(!content.trim()||!Number.isInteger(chunkSize)||!Number.isInteger(overlap)||chunkSize<1||overlap<0||overlap>=chunkSize)throw Error('文本或切块参数不合法')
+ const chunks=[]
+ const blocks=strategy==='paragraph'?content.split(/\n\s*\n/).filter(s=>s.trim()):[content]
+ for(const block of blocks){const a=Array.from(block);for(let i=0;i<a.length;i+=chunkSize-overlap){chunks.push({content:a.slice(i,i+chunkSize).join('')});if(i+chunkSize>=a.length)break}}
+ return chunks
+}
+async function request(path,method='GET',body){
+ const res=await fetch(base+path,{method,headers:{'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})})
+ const json=await res.json()
+ if(!res.ok||json.code!==0)throw Error(json.message||'请求失败')
+ return json.data
+}
+async function local(fn){const d=read();const result=fn(d);write(d);return result}
+export const api={
+ knowledgeBases:()=>mock?local(d=>d.knowledgeBases):request('/knowledge-bases'),
+ createKnowledgeBase:b=>mock?local(d=>{const k={id:id(),...b};d.knowledgeBases.push(k);return k}):request('/knowledge-bases','POST',b),
+ deleteKnowledgeBase:k=>mock?local(d=>{d.knowledgeBases=d.knowledgeBases.filter(x=>x.id!==k);d.documents=d.documents.filter(x=>x.knowledgeBaseId!==k);d.chunks=d.chunks.filter(x=>x.knowledgeBaseId!==k);return null}):request('/knowledge-bases/'+k,'DELETE'),
+ preview:b=>mock?Promise.resolve().then(()=>split(b)):request('/chunks/preview','POST',b),
+ documents:k=>mock?local(d=>d.documents.filter(x=>x.knowledgeBaseId===k)):request('/documents?knowledgeBaseId='+encodeURIComponent(k)),
+ saveDocument:b=>mock?local(d=>{const doc={id:id(),knowledgeBaseId:b.knowledgeBaseId,name:b.name,status:'DRAFT'};d.documents.push(doc);d.chunks.push(...b.chunks.map((x,i)=>({id:id(),documentId:doc.id,knowledgeBaseId:b.knowledgeBaseId,chunkIndex:i,content:x.content,indexStatus:'PENDING'})));return doc}):request('/documents','POST',b),
+ chunks:k=>mock?local(d=>d.chunks.filter(x=>x.documentId===k)):request('/documents/'+k+'/chunks'),
+ updateChunk:(k,b)=>mock?local(d=>{const x=d.chunks.find(x=>x.id===k);Object.assign(x,b,{indexStatus:'PENDING'});d.documents.find(y=>y.id===x.documentId).status='DRAFT';return x}):request('/chunks/'+k,'PUT',b),
+ deleteChunk:k=>mock?local(d=>{const x=d.chunks.find(x=>x.id===k);d.documents.find(y=>y.id===x.documentId).status='DRAFT';d.chunks=d.chunks.filter(x=>x.id!==k);return null}):request('/chunks/'+k,'DELETE'),
+ index:k=>mock?local(d=>{d.chunks.filter(x=>x.documentId===k).forEach(x=>x.indexStatus='READY');const doc=d.documents.find(x=>x.id===k);doc.status='READY';return doc}):request('/documents/'+k+'/index','POST'),
+ deleteDocument:k=>mock?local(d=>{d.documents=d.documents.filter(x=>x.id!==k);d.chunks=d.chunks.filter(x=>x.documentId!==k);return null}):request('/documents/'+k,'DELETE'),
+ search:b=>mock?local(d=>{const q=[...new Set(Array.from(b.query.toLowerCase()).filter(x=>x.trim()))];return d.chunks.filter(x=>x.knowledgeBaseId===b.knowledgeBaseId&&x.indexStatus==='READY'&&d.documents.some(y=>y.id===x.documentId&&y.status==='READY')).map(x=>({...x,score:q.filter(c=>x.content.toLowerCase().includes(c)).length/Math.max(q.length,1),documentName:d.documents.find(y=>y.id===x.documentId)?.name})).filter(x=>x.score>0&&x.score>=b.threshold).sort((a,b)=>b.score-a.score).slice(0,b.topK)}):request('/retrieval/search','POST',b),
+ async chat(b,onEvent,signal){
+ if(mock){const refs=await api.search(b);onEvent('citations',refs);onEvent('delta',{text:refs.length?'[Mock，非模型生成] '+refs.map((x,i)=>'['+(i+1)+'] '+x.content).join('\n'):'[Mock] 未找到相关资料'});onEvent('done',{});return}
+ const res=await fetch(base+'/chat/stream',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b),signal})
+ if(!res.ok||!res.body)throw Error('问答请求失败: '+res.status)
+ const reader=res.body.getReader(),decoder=new TextDecoder();let buffer='',done=false
+ try{while(true){const r=await reader.read();buffer+=decoder.decode(r.value||new Uint8Array(),{stream:!r.done});let match;while((match=/\r?\n\r?\n/.exec(buffer))){const frame=buffer.slice(0,match.index);buffer=buffer.slice(match.index+match[0].length);const lines=frame.split(/\r?\n/);const event=lines.find(x=>x.startsWith('event:'))?.slice(6).trim()||'message';const data=lines.filter(x=>x.startsWith('data:')).map(x=>x.slice(5).trimStart()).join('\n');if(data){const value=JSON.parse(data);if(event==='error')throw Error(value.message);onEvent(event,value);if(event==='done')done=true}}if(r.done||done)break}if(!done)throw Error('流提前结束')}finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
+ }
+}
