@@ -1,5 +1,5 @@
--- MySQL 8.x，全新安装脚本。不自动删除旧表。
-CREATE DATABASE IF NOT EXISTS rag_platform CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+-- MySQL 5.7.8+（建议已有 5.7.44 环境），全新安装脚本。不自动删除旧表。
+CREATE DATABASE IF NOT EXISTS rag_platform CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE rag_platform;
 
 CREATE TABLE rag_knowledge_base (
@@ -10,7 +10,7 @@ CREATE TABLE rag_knowledge_base (
     created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
     PRIMARY KEY (id)
-) ENGINE=InnoDB COMMENT='知识库';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='知识库';
 
 CREATE TABLE rag_document (
     id BIGINT NOT NULL AUTO_INCREMENT COMMENT '文档主键',
@@ -27,7 +27,7 @@ CREATE TABLE rag_document (
     PRIMARY KEY (id),
     KEY idx_kb_created (knowledge_base_id, created_at),
     KEY idx_status_updated (status, updated_at)
-) ENGINE=InnoDB COMMENT='知识库文档';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='知识库文档';
 
 CREATE TABLE rag_chunk (
     id BIGINT NOT NULL AUTO_INCREMENT COMMENT '切片主键',
@@ -45,4 +45,4 @@ CREATE TABLE rag_chunk (
     UNIQUE KEY uk_doc_index (document_id, chunk_index),
     UNIQUE KEY uk_vector_id (vector_id),
     KEY idx_parent_chunk (parent_chunk_id)
-) ENGINE=InnoDB COMMENT='文档切片';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='文档切片';
