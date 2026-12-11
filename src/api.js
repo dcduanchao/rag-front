@@ -8,6 +8,7 @@ const id=d=>String(d.nextId=(d.nextId||0)+1)
 export function split({content,chunkSize,overlap,strategy}){
  if(!content.trim()||!Number.isInteger(chunkSize)||!Number.isInteger(overlap)||chunkSize<1||overlap<0||overlap>=chunkSize)throw Error('文本或切块参数不合法')
  const chunks=[]
+ // Mock 仅使用 Unicode 码点近似切块，不是 Spring AI 的 Token 算法。
  const blocks=strategy==='paragraph'?content.split(/\n\s*\n/).filter(s=>s.trim()):[content]
  for(const block of blocks){const a=Array.from(block);for(let i=0;i<a.length;i+=chunkSize-overlap){chunks.push({content:a.slice(i,i+chunkSize).join('')});if(i+chunkSize>=a.length)break}}
  return chunks
@@ -23,9 +24,20 @@ export const api={
  knowledgeBases:()=>mock?local(d=>d.knowledgeBases):request('/knowledge-bases'),
  createKnowledgeBase:b=>mock?local(d=>{const k={id:id(d),...b};d.knowledgeBases.push(k);return k}):request('/knowledge-bases','POST',b),
  deleteKnowledgeBase:k=>mock?local(d=>{d.knowledgeBases=d.knowledgeBases.filter(x=>x.id!==k);d.documents=d.documents.filter(x=>x.knowledgeBaseId!==k);d.chunks=d.chunks.filter(x=>x.knowledgeBaseId!==k);return null}):request('/knowledge-bases/'+k,'DELETE'),
- preview:b=>mock?Promise.resolve().then(()=>split(b).map((c,i)=>({...c,chunkIndex:i,dimensions:null,embedding:null,metadata:{document_name:b.name||'',chunk_index:i,chunk_size:b.chunkSize,chunk_overlap:b.overlap,strategy:b.strategy,char_count:Array.from(c.content).length,doc_content:c.content}}))):request('/chunks/preview','POST',b),
+ preview:b=>mock?Promise.resolve().then(()=>split(b).map((c,i)=>({...c,chunkIndex:i,dimensions:null,embedding:null,metadata:{document_name:b.name||'',chunk_index:i,chunk_size:b.chunkSize,chunk_overlap:b.overlap,strategy:b.strategy,mock:true,actual_unit:'unicode_code_point',char_count:Array.from(c.content).length,doc_content:c.content}}))):request('/chunks/preview','POST',b),
  documents:k=>mock?local(d=>d.documents.filter(x=>x.knowledgeBaseId===k)):request('/documents?knowledgeBaseId='+encodeURIComponent(k)),
- saveDocument:b=>mock?local(d=>{const doc={id:id(d),knowledgeBaseId:b.knowledgeBaseId,name:b.name,status:'DRAFT'};d.documents.push(doc);d.chunks.push(...b.chunks.map((x,i)=>({id:id(d),documentId:doc.id,knowledgeBaseId:b.knowledgeBaseId,chunkIndex:i,content:x.content,indexStatus:'PENDING'})));return doc}):request('/documents','POST',b),
+ saveDocument:b=>{
+  // 显式列出字段，避免向后端发送预览 chunks、embedding 或 metadata。
+  const payload={knowledgeBaseId:b.knowledgeBaseId,name:b.name,content:b.content,strategy:'token',chunkSize:b.chunkSize,overlap:b.overlap}
+  if(!mock)return request('/documents','POST',payload)
+  return local(d=>{
+   const generated=split(payload)
+   const doc={id:id(d),...payload,status:'DRAFT'}
+   d.documents.push(doc)
+   d.chunks.push(...generated.map((x,i)=>({id:id(d),documentId:doc.id,knowledgeBaseId:payload.knowledgeBaseId,chunkIndex:i,content:x.content,indexStatus:'PENDING'})))
+   return doc
+  })
+ },
  chunks:k=>mock?local(d=>d.chunks.filter(x=>x.documentId===k)):request('/documents/'+k+'/chunks'),
  updateChunk:(k,b)=>mock?local(d=>{const x=d.chunks.find(x=>x.id===k);Object.assign(x,b,{indexStatus:'PENDING'});d.documents.find(y=>y.id===x.documentId).status='DRAFT';return x}):request('/chunks/'+k,'PUT',b),
  deleteChunk:k=>mock?local(d=>{const x=d.chunks.find(x=>x.id===k);d.documents.find(y=>y.id===x.documentId).status='DRAFT';d.chunks=d.chunks.filter(x=>x.id!==k);return null}):request('/chunks/'+k,'DELETE'),

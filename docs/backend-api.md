@@ -88,17 +88,16 @@ GET /knowledge-bases → KnowledgeBase[]。按创建时间排序。
 POST /knowledge-bases 请求 {"name":"Java","description":"技术文档"} → KnowledgeBase。校验名称非空 <=128、描述 <=512，调用 MyBatis-Plus BaseMapper.insert，数据库自动生成主键并回填实体 id。
 DELETE /knowledge-bases/{id} → null。先在事务中标记 DELETING 并禁止检索及索引；删除 Qdrant 中对应知识库 payload 的 points，成功后事务删除切片、文档、知识库。失败保留 DELETING 供重试，不静默忽略；禁止和索引任务并发。不存在返回 404。
 
-## 5. 文本切块
-POST /chunks/preview 请求 {"name":"JVM","content":"第一段\\n\\n第二段","strategy":"fixed","chunkSize":500,"overlap":50} → [{ "content":"第一段\\n\\n第二段", "chunkIndex":0, "dimensions":1024, "embedding":[0.012,-0.03], "metadata":{"doc_content":"第一段\\n\\n第二段","chunk_index":0} }]。向量数组示例仅展示两个元素，真实响应包含全部维度。
-1. 校验 content 非空、chunkSize 1~10000、0<=overlap<chunkSize、strategy 为 fixed 或 paragraph。
-2. fixed 将原文用 String.codePoints().toArray() 转为码点数组；start 从 0 开始，end=min(start+size,length)，new String(array,start,end-start)；到尾部停止，否则 start += size-overlap。
-3. paragraph 按空行正则 \\n\\s*\\n 分割，过滤空白段，每段独立使用 fixed 算法，段间不重叠。
-4. 切块后调用 EmbeddingModel.embed(List<String>)，返回每片正文、chunkIndex、dimensions、完整 embedding 数组及 metadata（包括 doc_content 原文）。限制原文长度、切片数量、批量大小与超时。不写 MySQL 或 Qdrant。前端允许编辑/删除预览，修改后原向量和 metadata 不再展示为有效；保存文档仍只提交切片正文，正式索引重新向量化。
-5. 测试：ABCDE, size=3, overlap=1 → ABC,CDE；空文本报错；emoji 不被拆分；overlap=size 报错。
+## 5. 文本切块与向量化预览
+POST /chunks/preview 请求 {"name":"JVM","content":"原文","strategy":"token","chunkSize":500,"overlap":50} → [{"content":"切片正文","chunkIndex":0,"dimensions":1024,"embedding":[0.012,-0.03],"metadata":{"doc_content":"切片正文","chunk_index":0}}]。向量数组示例只展示两个元素，真实响应返回完整向量。
+1. 校验 content 非空、chunkSize 1~10000、0<=overlap<chunkSize、strategy=token；切块参数单位为 Token。
+2. preview 和 create 共用 Spring AI TokenTextSplitter（CL100K_BASE），统一配置 chunkSize、chunkOverlap，限制原文长度、切片数量和模型输入长度。编码器不一定与实际 Embedding 模型分词器一致。
+3. preview 调用 EmbeddingModel，返回正文、真实向量与 Metadata。不写 MySQL 或 Qdrant。预览只读，可直接保存而不预览。
+4. Mock 仅按 Unicode 码点近似切块，不生成向量；真实切块及向量以服务端结果为准。
 
 ## 6. 文档与切片
-POST /documents 请求 {"knowledgeBaseId":"1","name":"JVM","content":"原文","strategy":"fixed","chunkSize":500,"overlap":50,"chunks":[{"content":"编辑后的切片"}]} → Document。
-校验知识库存在且 ACTIVE；校验参数、标题、非空 chunks；保存原文及切块参数，先插入文档取得自增 id，再按提交数组顺序生成 chunkIndex，每片生成并持久化独立 vector_id UUID，接受人工编辑内容，不重新切块。一个 MySQL 事务插入文档和所有切片，文档 DRAFT，切片 PENDING。
+POST /documents 请求 {"knowledgeBaseId":"1","name":"JVM","content":"原文","strategy":"token","chunkSize":500,"overlap":50} → Document。不提交 chunks、embedding、metadata。
+校验知识库存在且 ACTIVE，校验标题、原文与 Token 参数；服务端重新调用与预览相同的 TokenTextSplitter，生成正式切片。一个 MySQL 事务插入文档和切片，文档 DRAFT、切片 PENDING；每片生成并持久化独立 vector_id UUID，按切片顺序生成 chunkIndex，保存原文及元数据。create 不调用 Embedding，不写 Qdrant；正式 index 时再向量化。
 GET /documents?knowledgeBaseId=1 → Document[]（按创建时间倒序）。
 GET /documents/{id}/chunks → Chunk[]（chunkIndex 升序）。
 PUT /chunks/{id} 请求 {"content":"新内容"} → Chunk。锁定文档，禁止 INDEXING/DELETING 时更新；事务保存内容并将切片 PENDING、文档 DRAFT；旧向量可能暂留，但检索必须通过 MySQL READY 校验排除。下次索引覆盖同一个 vector_id。
@@ -136,7 +135,7 @@ data: {}
 
 ## 10. 联调顺序及验收
 1. 创建数据库及知识库 CRUD（不依赖模型）。
-2. 实现 preview 并跑码点测试；前端可编辑结果。
+2. 实现 preview，验证 Token 切块、重叠参数、真实向量及 Metadata；前端只读展示。
 3. 保存文档、查看、编辑和删除切片；验证事务回滚。
 4. 启动模型和 Qdrant，索引文档；检查 points 数量和 payload，重试不得重复。
 5. 检索测试：不同知识库、阈值、TopK、未索引及编辑后数据过滤。
