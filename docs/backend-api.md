@@ -1,7 +1,7 @@
 # RAG Lab V1 后端接口与实现指南
 
 ## 1. 范围与技术
-JDK 21 / Spring Boot / Spring AI / MySQL 8 / MyBatis-Plus / Qdrant / Ollama。模块化单体，单用户本地开发，不引入 Python。前端默认 Mock。V1 不实现登录、多轮会话持久化、文件上传、OCR、混合检索。真实服务不应在无认证情况下暴露公网。
+JDK 21 / Spring Boot / Spring AI / MySQL 5.7 / MyBatis-Plus / Qdrant / Ollama。模块化单体，单用户本地开发，不引入 Python。前端默认 Mock。V1 不实现登录、多轮会话持久化、文件上传、OCR、混合检索。真实服务不应在无认证情况下暴露公网。
 
 ## 2. 启动顺序
 1. 安装 JDK 21、Maven、Docker；启动 MySQL（3306）、Qdrant（REST 6333、gRPC 6334）、Ollama（11434），使用持久卷、固定镜像版本及本地绑定端口。
@@ -12,6 +12,8 @@ JDK 21 / Spring Boot / Spring AI / MySQL 8 / MyBatis-Plus / Qdrant / Ollama。�
 6. 后端 8080，前端复制 .env.example 到 .env.local 并改 VITE_MOCK=false，重启 Vite。开发代理 /api，无需跨域；生产配置同源反向代理，SSE 禁止缓冲。
 
 ## 2.1 MyBatis-Plus 配置与实现步骤
+
+数据库以 MySQL 5.7 为准，建议已有 5.7.44 环境（JSON 类型要求 5.7.8+）。使用 utf8mb4_unicode_ci，不使用 MySQL 8 的排序规则、CTE 或窗口函数。MySQL 5.7 已结束常规支持，仅建议可信局域网学习环境，生产应规划升级。JDBC 驱动选择明确支持 MySQL 5.7 的 Connector/J 8.0 系列（例如 8.0.33，兼容性基线而非最新安全版本），不要直接使用不支持 5.7 的新版驱动；若已有兼容驱动可保留并测试。
 
 以 Spring Boot 3.x 为例，选择与其兼容的 MyBatis-Plus 稳定版本，使用以下 Maven 依赖（版本自行统一管理）：
 
@@ -24,6 +26,7 @@ JDK 21 / Spring Boot / Spring AI / MySQL 8 / MyBatis-Plus / Qdrant / Ollama。�
 <dependency>
     <groupId>com.mysql</groupId>
     <artifactId>mysql-connector-j</artifactId>
+    <version>8.0.33</version>
     <scope>runtime</scope>
 </dependency>
 ```
