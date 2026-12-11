@@ -34,7 +34,10 @@ const copyJson=async value=>{try{const str=formatJson(value);if(navigator.clipbo
 const save=()=>run(async()=>{
  if(!text.name.trim())throw Error('请填写文档标题')
  validateText()
- const d=await api.saveDocument({knowledgeBaseId:scope(),name:text.name,content:text.content,strategy:'token',chunkSize:text.chunkSize,overlap:text.overlap})
+ const knowledgeBaseId=scope()
+ const selected=kbs.value.find(k=>k.id===knowledgeBaseId)
+ if(!selected)throw Error('请选择有效的知识库')
+ const d=await api.saveDocument({knowledgeBaseId,knowledgeBaseName:selected.name,name:text.name,content:text.content,strategy:'token',chunkSize:text.chunkSize,overlap:text.overlap})
  doc.value=d.id
  await refreshDocs()
  page.value='文档与切片'
@@ -56,13 +59,14 @@ onMounted(()=>run(refresh))
 <section v-if="page==='文本切块'" class="columns">
  <el-card><h3>原文与切块参数</h3>
  <el-form label-position="top" :disabled="busy">
+  <el-form-item label="目标知识库" required><el-select v-model="kb" placeholder="请选择文档所属知识库" style="width:100%" @change="run(refreshDocs)"><el-option v-for="k in kbs" :key="k.id" :label="k.name" :value="k.id"/></el-select></el-form-item>
   <el-form-item label="文档标题"><el-input v-model="text.name"/></el-form-item>
   <el-form-item label="原文"><el-input type="textarea" :rows="12" v-model="text.content"/></el-form-item>
   <el-form-item label="切块策略"><el-tag>Spring AI TokenTextSplitter · CL100K_BASE</el-tag></el-form-item>
   <el-form-item label="切块大小（Token 数）"><el-input-number v-model="text.chunkSize" :min="1" :max="10000"/></el-form-item>
   <el-form-item label="重叠大小（Token 数）"><el-input-number v-model="text.overlap" :min="0" :max="Math.max(0,(text.chunkSize||1)-1)"/></el-form-item>
   <el-button type="primary" :loading="busy" @click="makePreview">切块与向量化预览</el-button>
-  <el-button :disabled="busy||!text.name.trim()||!text.content.trim()" @click="save">保存文档</el-button>
+  <el-button :disabled="busy||!kb||!text.name.trim()||!text.content.trim()" @click="save">保存文档</el-button>
  </el-form>
  <p class="preview-hint">预览为只读实验，不写入 MySQL 或 Qdrant。保存无需预览，仅提交原文及 Token 参数，由后端重新切块；正式索引时再向量化。</p>
  </el-card>

@@ -96,8 +96,8 @@ POST /chunks/preview 请求 {"name":"JVM","content":"原文","strategy":"token",
 4. Mock 仅按 Unicode 码点近似切块，不生成向量；真实切块及向量以服务端结果为准。
 
 ## 6. 文档与切片
-POST /documents 请求 {"knowledgeBaseId":"1","name":"JVM","content":"原文","strategy":"token","chunkSize":500,"overlap":50} → Document。不提交 chunks、embedding、metadata。
-校验知识库存在且 ACTIVE，校验标题、原文与 Token 参数；服务端重新调用与预览相同的 TokenTextSplitter，生成正式切片。一个 MySQL 事务插入文档和切片，文档 DRAFT、切片 PENDING；每片生成并持久化独立 vector_id UUID，按切片顺序生成 chunkIndex，保存原文及元数据。create 不调用 Embedding，不写 Qdrant；正式 index 时再向量化。
+POST /documents 请求 {"knowledgeBaseId":"1","knowledgeBaseName":"Java","name":"JVM","content":"原文","strategy":"token","chunkSize":500,"overlap":50} → Document。不提交 chunks、embedding、metadata。
+按 knowledgeBaseId 校验知识库存在且 ACTIVE；knowledgeBaseName 用于展示和辅助元数据，不能作为关联依据，后端应以数据库查询到的真实名称为准。校验标题、原文与 Token 参数；服务端重新调用与预览相同的 TokenTextSplitter，生成正式切片。一个 MySQL 事务插入文档和切片，文档 DRAFT、切片 PENDING；每片生成并持久化独立 vector_id UUID，按切片顺序生成 chunkIndex，保存原文及元数据。create 不调用 Embedding，不写 Qdrant；正式 index 时再向量化。
 GET /documents?knowledgeBaseId=1 → Document[]（按创建时间倒序）。
 GET /documents/{id}/chunks → Chunk[]（chunkIndex 升序）。
 PUT /chunks/{id} 请求 {"content":"新内容"} → Chunk。锁定文档，禁止 INDEXING/DELETING 时更新；事务保存内容并将切片 PENDING、文档 DRAFT；旧向量可能暂留，但检索必须通过 MySQL READY 校验排除。下次索引覆盖同一个 vector_id。

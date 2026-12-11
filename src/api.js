@@ -28,9 +28,12 @@ export const api={
  documents:k=>mock?local(d=>d.documents.filter(x=>x.knowledgeBaseId===k)):request('/documents?knowledgeBaseId='+encodeURIComponent(k)),
  saveDocument:b=>{
   // 显式列出字段，避免向后端发送预览 chunks、embedding 或 metadata。
-  const payload={knowledgeBaseId:b.knowledgeBaseId,name:b.name,content:b.content,strategy:'token',chunkSize:b.chunkSize,overlap:b.overlap}
+  const payload={knowledgeBaseId:b.knowledgeBaseId,knowledgeBaseName:b.knowledgeBaseName,name:b.name,content:b.content,strategy:'token',chunkSize:b.chunkSize,overlap:b.overlap}
   if(!mock)return request('/documents','POST',payload)
   return local(d=>{
+   const selected=d.knowledgeBases.find(k=>k.id===payload.knowledgeBaseId)
+   if(!selected)throw Error('知识库不存在')
+   payload.knowledgeBaseName=selected.name
    const generated=split(payload)
    const doc={id:id(d),...payload,status:'DRAFT'}
    d.documents.push(doc)
