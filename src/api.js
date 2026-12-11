@@ -1,9 +1,10 @@
 export const mock = import.meta.env.VITE_MOCK !== 'false'
 const base='/api/v1'
-const key='rag-lab-v1'
+const key='rag-lab-v2-auto-id'
 const read=()=>JSON.parse(localStorage.getItem(key)||'{"knowledgeBases":[],"documents":[],"chunks":[]}')
 const write=d=>localStorage.setItem(key,JSON.stringify(d))
-const id=()=>crypto.randomUUID()
+// Mock 使用持久化递增序列，业务 ID 与真实接口一致为十进制字符串。
+const id=d=>String(d.nextId=(d.nextId||0)+1)
 export function split({content,chunkSize,overlap,strategy}){
  if(!content.trim()||!Number.isInteger(chunkSize)||!Number.isInteger(overlap)||chunkSize<1||overlap<0||overlap>=chunkSize)throw Error('文本或切块参数不合法')
  const chunks=[]
@@ -20,11 +21,11 @@ async function request(path,method='GET',body){
 async function local(fn){const d=read();const result=fn(d);write(d);return result}
 export const api={
  knowledgeBases:()=>mock?local(d=>d.knowledgeBases):request('/knowledge-bases'),
- createKnowledgeBase:b=>mock?local(d=>{const k={id:id(),...b};d.knowledgeBases.push(k);return k}):request('/knowledge-bases','POST',b),
+ createKnowledgeBase:b=>mock?local(d=>{const k={id:id(d),...b};d.knowledgeBases.push(k);return k}):request('/knowledge-bases','POST',b),
  deleteKnowledgeBase:k=>mock?local(d=>{d.knowledgeBases=d.knowledgeBases.filter(x=>x.id!==k);d.documents=d.documents.filter(x=>x.knowledgeBaseId!==k);d.chunks=d.chunks.filter(x=>x.knowledgeBaseId!==k);return null}):request('/knowledge-bases/'+k,'DELETE'),
  preview:b=>mock?Promise.resolve().then(()=>split(b)):request('/chunks/preview','POST',b),
  documents:k=>mock?local(d=>d.documents.filter(x=>x.knowledgeBaseId===k)):request('/documents?knowledgeBaseId='+encodeURIComponent(k)),
- saveDocument:b=>mock?local(d=>{const doc={id:id(),knowledgeBaseId:b.knowledgeBaseId,name:b.name,status:'DRAFT'};d.documents.push(doc);d.chunks.push(...b.chunks.map((x,i)=>({id:id(),documentId:doc.id,knowledgeBaseId:b.knowledgeBaseId,chunkIndex:i,content:x.content,indexStatus:'PENDING'})));return doc}):request('/documents','POST',b),
+ saveDocument:b=>mock?local(d=>{const doc={id:id(d),knowledgeBaseId:b.knowledgeBaseId,name:b.name,status:'DRAFT'};d.documents.push(doc);d.chunks.push(...b.chunks.map((x,i)=>({id:id(d),documentId:doc.id,knowledgeBaseId:b.knowledgeBaseId,chunkIndex:i,content:x.content,indexStatus:'PENDING'})));return doc}):request('/documents','POST',b),
  chunks:k=>mock?local(d=>d.chunks.filter(x=>x.documentId===k)):request('/documents/'+k+'/chunks'),
  updateChunk:(k,b)=>mock?local(d=>{const x=d.chunks.find(x=>x.id===k);Object.assign(x,b,{indexStatus:'PENDING'});d.documents.find(y=>y.id===x.documentId).status='DRAFT';return x}):request('/chunks/'+k,'PUT',b),
  deleteChunk:k=>mock?local(d=>{const x=d.chunks.find(x=>x.id===k);d.documents.find(y=>y.id===x.documentId).status='DRAFT';d.chunks=d.chunks.filter(x=>x.id!==k);return null}):request('/chunks/'+k,'DELETE'),
