@@ -23,7 +23,7 @@ export const api={
  knowledgeBases:()=>mock?local(d=>d.knowledgeBases):request('/knowledge-bases'),
  createKnowledgeBase:b=>mock?local(d=>{const k={id:id(d),...b};d.knowledgeBases.push(k);return k}):request('/knowledge-bases','POST',b),
  deleteKnowledgeBase:k=>mock?local(d=>{d.knowledgeBases=d.knowledgeBases.filter(x=>x.id!==k);d.documents=d.documents.filter(x=>x.knowledgeBaseId!==k);d.chunks=d.chunks.filter(x=>x.knowledgeBaseId!==k);return null}):request('/knowledge-bases/'+k,'DELETE'),
- preview:b=>mock?Promise.resolve().then(()=>split(b)):request('/chunks/preview','POST',b),
+ preview:b=>mock?Promise.resolve().then(()=>split(b).map((c,i)=>({...c,chunkIndex:i,dimensions:null,embedding:null,metadata:{document_name:b.name||'',chunk_index:i,chunk_size:b.chunkSize,chunk_overlap:b.overlap,strategy:b.strategy,char_count:Array.from(c.content).length,doc_content:c.content}}))):request('/chunks/preview','POST',b),
  documents:k=>mock?local(d=>d.documents.filter(x=>x.knowledgeBaseId===k)):request('/documents?knowledgeBaseId='+encodeURIComponent(k)),
  saveDocument:b=>mock?local(d=>{const doc={id:id(d),knowledgeBaseId:b.knowledgeBaseId,name:b.name,status:'DRAFT'};d.documents.push(doc);d.chunks.push(...b.chunks.map((x,i)=>({id:id(d),documentId:doc.id,knowledgeBaseId:b.knowledgeBaseId,chunkIndex:i,content:x.content,indexStatus:'PENDING'})));return doc}):request('/documents','POST',b),
  chunks:k=>mock?local(d=>d.chunks.filter(x=>x.documentId===k)):request('/documents/'+k+'/chunks'),

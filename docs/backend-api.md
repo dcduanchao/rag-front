@@ -89,11 +89,11 @@ POST /knowledge-bases 请求 {"name":"Java","description":"技术文档"} → Kn
 DELETE /knowledge-bases/{id} → null。先在事务中标记 DELETING 并禁止检索及索引；删除 Qdrant 中对应知识库 payload 的 points，成功后事务删除切片、文档、知识库。失败保留 DELETING 供重试，不静默忽略；禁止和索引任务并发。不存在返回 404。
 
 ## 5. 文本切块
-POST /chunks/preview 请求 {"name":"JVM","content":"第一段\n\n第二段","strategy":"fixed","chunkSize":500,"overlap":50} → [{"content":"第一段\n\n第二段"}]。
+POST /chunks/preview 请求 {"name":"JVM","content":"第一段\\n\\n第二段","strategy":"fixed","chunkSize":500,"overlap":50} → [{ "content":"第一段\\n\\n第二段", "chunkIndex":0, "dimensions":1024, "embedding":[0.012,-0.03], "metadata":{"doc_content":"第一段\\n\\n第二段","chunk_index":0} }]。向量数组示例仅展示两个元素，真实响应包含全部维度。
 1. 校验 content 非空、chunkSize 1~10000、0<=overlap<chunkSize、strategy 为 fixed 或 paragraph。
 2. fixed 将原文用 String.codePoints().toArray() 转为码点数组；start 从 0 开始，end=min(start+size,length)，new String(array,start,end-start)；到尾部停止，否则 start += size-overlap。
 3. paragraph 按空行正则 \\n\\s*\\n 分割，过滤空白段，每段独立使用 fixed 算法，段间不重叠。
-4. 返回内容数组，不写数据库、不调用 Ollama。前端可编辑/删除预览。
+4. 切块后调用 EmbeddingModel.embed(List<String>)，返回每片正文、chunkIndex、dimensions、完整 embedding 数组及 metadata（包括 doc_content 原文）。限制原文长度、切片数量、批量大小与超时。不写 MySQL 或 Qdrant。前端允许编辑/删除预览，修改后原向量和 metadata 不再展示为有效；保存文档仍只提交切片正文，正式索引重新向量化。
 5. 测试：ABCDE, size=3, overlap=1 → ABC,CDE；空文本报错；emoji 不被拆分；overlap=size 报错。
 
 ## 6. 文档与切片

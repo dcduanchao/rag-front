@@ -1,5 +1,5 @@
 <script setup>
-import {ref,reactive,computed,onMounted} from 'vue'
+import {ref,reactive,computed,onMounted,watch} from 'vue'
 import {ElMessage,ElMessageBox} from 'element-plus'
 import {api,mock} from './api'
 const pages=['工作台','知识库','文本切块','文档与切片','检索测试','AI 问答']
@@ -13,7 +13,21 @@ const refreshChunks=async()=>{chunks.value=doc.value?await api.chunks(doc.value)
 const scope=()=>{if(!kb.value)throw Error('请先创建并选择知识库');return kb.value}
 const create=()=>run(async()=>{if(!form.name.trim())throw Error('请输入名称');await api.createKnowledgeBase({...form});form.name='';form.description='';await refresh();ElMessage.success('已创建')})
 const remove=async(fn)=>{try{await ElMessageBox.confirm('删除后无法恢复，是否继续？','确认删除',{type:'warning'})}catch{return}await run(fn)}
-const makePreview=()=>run(async()=>{preview.value=await api.preview({...text})})
+watch(()=>[text.name,text.content,text.strategy,text.chunkSize,text.overlap],()=>{preview.value=[]},{flush:'sync'})
+const makePreview=()=>run(async()=>{
+ if(!text.content.trim()||!Number.isInteger(text.chunkSize)||!Number.isInteger(text.overlap)||text.chunkSize<1||text.chunkSize>10000||text.overlap<0||text.overlap>=text.chunkSize)throw Error('文本或切块参数不合法')
+ const request={...text}
+ preview.value=[]
+ const data=await api.preview(request)
+ if(Object.keys(request).some(k=>request[k]!==text[k]))return
+ if(!Array.isArray(data)||data.some(c=>typeof c.content!=='string'))throw Error('切块接口返回格式错误')
+ preview.value=data.map(c=>({...c,originalContent:c.content}))
+})
+const hasVector=c=>c.content===c.originalContent&&Array.isArray(c.embedding)&&c.embedding.length>0
+const vectorCount=computed(()=>preview.value.filter(hasVector).length)
+const dimensions=computed(()=>[...new Set(preview.value.filter(hasVector).map(c=>c.embedding.length))].join(' / ')||'—')
+const formatJson=value=>JSON.stringify(value,null,2)
+const copyJson=async value=>{try{const str=formatJson(value);if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(str)}else{const el=document.createElement('textarea');el.value=str;el.style.position='fixed';el.style.opacity='0';document.body.appendChild(el);try{el.select();if(!document.execCommand('copy'))throw Error('复制失败')}finally{el.remove()}}ElMessage.success('已复制')}catch{ElMessage.warning('复制失败，请手动选择文本复制')}}
 const save=()=>run(async()=>{if(!text.name.trim()||!text.content.trim()||!preview.value.length||preview.value.some(x=>!x.content.trim()))throw Error('请填写标题、原文并预览非空切片');const d=await api.saveDocument({knowledgeBaseId:scope(),...text,chunks:preview.value.map(x=>({content:x.content}))});doc.value=d.id;await refreshDocs();page.value='文档与切片';ElMessage.success('已保存，请执行索引')})
 const searchBody=()=>{if(!query.query.trim())throw Error('请输入问题');return {knowledgeBaseId:scope(),...query}}
 const search=()=>run(async()=>{results.value=await api.search(searchBody())})
@@ -28,7 +42,48 @@ onMounted(()=>run(refresh))
 <el-alert v-if="mock" title="本地 Mock：数据保存在浏览器，检索为字符匹配，问答不是大模型生成。" type="info" :closable="false" show-icon class="notice"/>
 <section v-if="page==='工作台'"><div class="hero"><small>KNOWLEDGE ENGINEERING</small><h2>从文本到知识</h2><p>创建知识库、探索切块策略、构建索引，再测试检索和问答。</p><el-button type="primary" @click="page='文本切块'">开始文本实验</el-button></div><div class="metrics"><el-card v-for="m in [['知识库',kbs.length],['当前库文档',docs.length],['已索引文档',docs.filter(x=>x.status==='READY').length]]" :key="m[0]"><small>{{m[0]}}</small><h2>{{m[1]}}</h2></el-card></div></section>
 <section v-if="page==='知识库'"><el-card><h3>创建知识库</h3><el-form label-position="top"><el-form-item label="名称"><el-input v-model="form.name" maxlength="128"/></el-form-item><el-form-item label="描述"><el-input v-model="form.description" type="textarea" maxlength="512"/></el-form-item><el-button type="primary" :loading="busy" @click="create">创建</el-button></el-form></el-card><el-card><h3>知识库列表</h3><el-table :data="kbs"><el-table-column prop="name" label="名称"/><el-table-column prop="description" label="描述"/><el-table-column label="操作" width="180"><template #default="{row}"><el-button link type="primary" :disabled="busy" @click="run(async()=>{kb=row.id;await refreshDocs();page='文档与切片'})">打开</el-button><el-button link type="danger" :disabled="busy" @click="remove(async()=>{await api.deleteKnowledgeBase(row.id);await refresh()})">删除</el-button></template></el-table-column></el-table></el-card></section>
-<section v-if="page==='文本切块'" class="columns"><el-card><h3>原文与切块参数</h3><el-form label-position="top"><el-form-item label="文档标题"><el-input v-model="text.name"/></el-form-item><el-form-item label="原文"><el-input type="textarea" :rows="12" v-model="text.content" @input="preview=[]"/></el-form-item><el-form-item label="策略"><el-radio-group v-model="text.strategy" @change="preview=[]"><el-radio value="fixed">固定长度</el-radio><el-radio value="paragraph">段落优先</el-radio></el-radio-group></el-form-item><el-form-item label="切块大小（Unicode 码点）"><el-input-number v-model="text.chunkSize" :min="1" :max="10000" @change="preview=[]"/></el-form-item><el-form-item label="重叠字符"><el-input-number v-model="text.overlap" :min="0" :max="9999" @change="preview=[]"/></el-form-item><el-button type="primary" :loading="busy" @click="makePreview">预览切块</el-button><el-button :disabled="busy||!preview.length" @click="save">保存文档</el-button></el-form></el-card><el-card><h3>切片预览 · {{preview.length}}</h3><el-empty v-if="!preview.length" description="输入文本并预览"/><div class="chunk" v-for="(c,i) in preview" :key="i"><div class="chunkhead"><b>Chunk {{i+1}}</b><small>{{Array.from(c.content).length}} 字符</small><el-button link type="danger" @click="preview.splice(i,1)">删除</el-button></div><el-input v-model="c.content" type="textarea" :autosize="{minRows:2,maxRows:8}"/></div></el-card></section>
+<section v-if="page==='文本切块'" class="columns">
+ <el-card><h3>原文与切块参数</h3>
+ <el-form label-position="top" :disabled="busy">
+  <el-form-item label="文档标题"><el-input v-model="text.name"/></el-form-item>
+  <el-form-item label="原文"><el-input type="textarea" :rows="12" v-model="text.content"/></el-form-item>
+  <el-form-item label="策略"><el-radio-group v-model="text.strategy"><el-radio value="fixed">固定长度</el-radio><el-radio value="paragraph">段落优先</el-radio></el-radio-group></el-form-item>
+  <el-form-item label="切块大小（Unicode 码点）"><el-input-number v-model="text.chunkSize" :min="1" :max="10000"/></el-form-item>
+  <el-form-item label="重叠字符"><el-input-number v-model="text.overlap" :min="0" :max="Math.max(0,(text.chunkSize||1)-1)"/></el-form-item>
+  <el-button type="primary" :loading="busy" @click="makePreview">切块与向量化预览</el-button>
+  <el-button :disabled="busy||!preview.length" @click="save">保存文档</el-button>
+ </el-form>
+ <p class="preview-hint">预览不写入 MySQL 或 Qdrant。保存时仅提交最终正文，正式构建索引时重新向量化。</p>
+ </el-card>
+ <el-card><h3>切块与向量化结果</h3>
+ <div class="preview-metrics"><div><small>切片数量</small><strong>{{preview.length}}</strong></div><div><small>有效向量</small><strong>{{vectorCount}}</strong></div><div><small>向量维度</small><strong>{{dimensions}}</strong></div></div>
+ <el-alert v-if="mock" title="Mock 仅展示切块及元数据，不生成或伪造向量。" type="info" :closable="false" class="notice"/>
+ <el-empty v-if="!preview.length" description="输入文本并预览"/>
+ <div class="chunk" v-for="(c,i) in preview" :key="i">
+  <div class="chunkhead"><b>Chunk {{i+1}}</b><small>{{Array.from(c.content).length}} 字符</small><el-button link type="danger" :disabled="busy" @click="preview.splice(i,1)">删除</el-button></div>
+  <el-tag v-if="c.content!==c.originalContent" type="warning">正文已修改 · 原向量和 Metadata 已失效</el-tag>
+  <el-tag v-else-if="hasVector(c)" type="success">{{c.embedding.length}} 维 · 真实向量</el-tag>
+  <el-tag v-else type="info">暂无向量</el-tag>
+  <el-tabs>
+   <el-tab-pane label="原始文本"><el-input v-model="c.content" :disabled="busy" type="textarea" :autosize="{minRows:2,maxRows:8}"/></el-tab-pane>
+   <el-tab-pane label="Embedding" lazy>
+    <template v-if="hasVector(c)">
+     <div class="chunkhead"><small>{{c.embedding.length}} 个浮点数</small><el-button link type="primary" @click="copyJson(c.embedding)">复制完整向量</el-button></div>
+     <pre class="preview-json">{{formatJson(c.embedding)}}</pre>
+    </template>
+    <el-empty v-else :image-size="48" :description="c.content!==c.originalContent?'正文已修改，正式索引时重新向量化':'后端未返回向量'"/>
+   </el-tab-pane>
+   <el-tab-pane label="Metadata" lazy>
+    <template v-if="c.content===c.originalContent&&c.metadata!=null">
+     <div class="chunkhead"><small>预览时的原始元数据</small><el-button link type="primary" @click="copyJson(c.metadata)">复制 JSON</el-button></div>
+     <pre class="preview-json">{{formatJson(c.metadata)}}</pre>
+    </template>
+    <el-empty v-else :image-size="48" :description="c.content!==c.originalContent?'正文已修改，原 Metadata 已失效':'后端未返回 Metadata'"/>
+   </el-tab-pane>
+  </el-tabs>
+ </div>
+ </el-card>
+</section>
 <section v-if="page==='文档与切片'"><el-card><h3>当前知识库文档</h3><el-table :data="docs"><el-table-column prop="name" label="文档"/><el-table-column prop="status" label="索引状态"/><el-table-column label="操作" width="250"><template #default="{row}"><el-button link type="primary" :disabled="busy" @click="run(async()=>{doc=row.id;await refreshChunks()})">切片</el-button><el-button link type="primary" :disabled="busy" @click="run(async()=>{await api.index(row.id);await refreshDocs()})">构建索引</el-button><el-button link type="danger" :disabled="busy" @click="remove(async()=>{await api.deleteDocument(row.id);await refreshDocs()})">删除</el-button></template></el-table-column></el-table><el-button text :disabled="busy" @click="run(refreshDocs)">刷新状态</el-button></el-card><el-card v-if="current"><h3>{{current.name}} · 切片管理</h3><div v-for="c in chunks" :key="c.id" class="chunk"><div class="chunkhead"><b>Chunk {{c.chunkIndex+1}}</b><el-tag>{{c.indexStatus}}</el-tag></div><el-input v-model="c.content" type="textarea" :rows="3"/><el-button text type="primary" :disabled="busy" @click="run(async()=>{if(!c.content.trim())throw Error('切片不能为空');await api.updateChunk(c.id,{content:c.content});await refreshDocs();ElMessage.success('已保存，需重新索引')})">保存修改</el-button><el-button text type="danger" :disabled="busy" @click="remove(async()=>{await api.deleteChunk(c.id);await refreshDocs()})">删除</el-button></div></el-card></section>
 <section v-if="page==='检索测试'||page==='AI 问答'" class="columns"><el-card><h3>检索参数</h3><el-form label-position="top"><el-form-item label="问题"><el-input v-model="query.query" type="textarea" :rows="5"/></el-form-item><el-form-item label="Top K"><el-input-number v-model="query.topK" :min="1" :max="50"/></el-form-item><el-form-item label="相似度阈值"><el-slider v-model="query.threshold" :min="0" :max="1" :step=".05" show-input/></el-form-item><el-button type="primary" :loading="busy" @click="page==='检索测试'?search():chat()">{{page==='检索测试'?'执行检索':'发送问题'}}</el-button><el-button v-if="page==='AI 问答'&&busy" @click="controller?.abort()">停止</el-button></el-form></el-card><el-card><h3>{{page==='检索测试'?'召回结果':'回答与引用'}}</h3><div v-if="page==='AI 问答'" class="answer">{{answer||'等待提问…'}}</div><el-empty v-if="!(page==='检索测试'?results:citations).length" description="暂无召回结果"/><div v-for="(r,i) in (page==='检索测试'?results:citations)" :key="r.id" class="chunk"><div class="chunkhead"><b>[{{i+1}}] {{r.documentName}}</b><el-tag type="success">{{Number(r.score).toFixed(3)}}</el-tag></div><p>{{r.content}}</p></div></el-card></section>
 </main></div>
