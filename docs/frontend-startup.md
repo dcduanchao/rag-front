@@ -44,11 +44,11 @@ npm run dev
 
 访问 http://localhost:5173 ，以终端实际端口为准。页面顶部显示 Mock 演示。Ctrl+C 停止服务。
 
-验收：创建 Java 知识库 → 文本切块（标题 JVM，正文“JVM 是 Java 虚拟机。G1 GC 使用 Region 管理堆内存。”，大小20，重叠5）→ 预览、编辑、保存 → 文档页构建索引（READY）→ 检索 G1（TopK 5，阈值 0.3）→ AI 问答。Mock 是字符匹配和模拟答案，不是真实模型。数据保存在当前浏览器和站点的 localStorage（键 rag-lab-v1），刷新仍存在；真实后端不会自动导入 Mock 数据。
+验收：创建 Java 知识库 → 文本切块（标题 JVM，正文“JVM 是 Java 虚拟机。G1 GC 使用 Region 管理堆内存。”，大小20，重叠5）→ 预览、编辑、保存 → 文档页构建索引（READY）→ 检索 G1（TopK 5，阈值 0.3）→ AI 问答。Mock 是字符匹配和模拟答案，不是真实模型。数据保存在当前浏览器和站点的 localStorage（键 rag-lab-v2-auto-id），刷新仍存在；真实后端不会自动导入 Mock 数据。新版使用独立存储键，旧版 UUID Mock 数据不会自动迁移。
 
 清空演示数据（不可恢复，确认后在浏览器控制台执行）：
 ```javascript
-localStorage.removeItem('rag-lab-v1')
+localStorage.removeItem('rag-lab-v2-auto-id')
 location.reload()
 ```
 
@@ -112,7 +112,7 @@ npm run dev -- --host 0.0.0.0
 
 开放 A 的 TCP 5173（限制到可信设备），其他设备访问 http://192.168.1.100:5173。
 不要关闭 Vite host 校验或将开发服务器暴露到互联网。
-Mock 模式使用 crypto.randomUUID()，普通局域网 HTTP 不一定提供安全上下文，可能导致创建失败；优先在 A 上用 localhost 测试 Mock，或使用受信任 HTTPS。真实 API 模式由后端生成 UUID。
+Mock 使用本地递增 ID；真实 API 使用 MySQL 自增主键，JSON 传输十进制字符串。
 
 ## 5. 构建与生产部署
 
@@ -166,7 +166,6 @@ proxy_pass 不带 URI 后缀，保留 /api/v1 路径。关闭代理缓冲以支�
 - 404 或 Unexpected token '<'：检查 /api/v1 路径、代理目标、后端响应是否 JSON；生产避免 API 被 SPA fallback 接管。
 - CORS：确认浏览器使用相对 /api/v1，避免直接请求 B；必须跨域时再按可信来源配置。
 - SSE 无流式输出：检查 Content-Type: text/event-stream、每个事件空行结尾、done 事件、代理缓冲和超时。后端可使用 curl -N 检查流；请求参数见后端指南。
-- Mock 创建失败且 crypto.randomUUID 不存在：使用 localhost 或可信 HTTPS。
 - 局域网 IP 变化：修改 .env.local 并重启 Vite；生产修改 Nginx upstream 并 reload。
 
 ## 7. 验收清单
