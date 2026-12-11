@@ -37,12 +37,12 @@ export const api={
    const generated=split(payload)
    const doc={id:id(d),...payload,status:'DRAFT'}
    d.documents.push(doc)
-   d.chunks.push(...generated.map((x,i)=>({id:id(d),documentId:doc.id,knowledgeBaseId:payload.knowledgeBaseId,chunkIndex:i,content:x.content,indexStatus:'PENDING'})))
+   d.chunks.push(...generated.map((x,i)=>({id:id(d),documentId:doc.id,knowledgeBaseId:payload.knowledgeBaseId,chunkIndex:i,content:x.content,indexStatus:'PENDING',metadata:{mock:true,document_name:payload.name,document_id:doc.id,knowledge_base_id:payload.knowledgeBaseId,knowledge_name:payload.knowledgeBaseName,chunk_index:i,total_chunks:generated.length,chunk_size:payload.chunkSize,chunk_overlap:payload.overlap,doc_content:x.content}})))
    return doc
   })
  },
  chunks:k=>mock?local(d=>d.chunks.filter(x=>x.documentId===k)):request('/documents/'+k+'/chunks'),
- updateChunk:(k,b)=>mock?local(d=>{const x=d.chunks.find(x=>x.id===k);Object.assign(x,b,{indexStatus:'PENDING'});d.documents.find(y=>y.id===x.documentId).status='DRAFT';return x}):request('/chunks/'+k,'PUT',b),
+ updateChunk:(k,b)=>mock?local(d=>{const x=d.chunks.find(x=>x.id===k);Object.assign(x,b,{indexStatus:'PENDING'});if(x.metadata)x.metadata.doc_content=x.content;d.documents.find(y=>y.id===x.documentId).status='DRAFT';return x}):request('/chunks/'+k,'PUT',b),
  deleteChunk:k=>mock?local(d=>{const x=d.chunks.find(x=>x.id===k);d.documents.find(y=>y.id===x.documentId).status='DRAFT';d.chunks=d.chunks.filter(x=>x.id!==k);return null}):request('/chunks/'+k,'DELETE'),
  index:k=>mock?local(d=>{d.chunks.filter(x=>x.documentId===k).forEach(x=>x.indexStatus='READY');const doc=d.documents.find(x=>x.id===k);doc.status='READY';return doc}):request('/documents/'+k+'/index','POST'),
  deleteDocument:k=>mock?local(d=>{d.documents=d.documents.filter(x=>x.id!==k);d.chunks=d.chunks.filter(x=>x.documentId!==k);return null}):request('/documents/'+k,'DELETE'),
